@@ -1323,6 +1323,183 @@ let lastT = performance.now(); function frame(now) {
   }
 }
 resetFlight(); requestAnimationFrame(frame);
+
+/* ------------------------------------------------------------------
+   Patrol companion panel (added in the repair round).
+   A self-contained overlay that sits above the canvas and never
+   touches the flight model: it only reads the clock, listens for
+   its own keys, and draws DOM. Press H for the pilot briefing,
+   P to hold the patrol clock display, L for the flight log card.
+   ------------------------------------------------------------------ */
+(function patrolCompanion() {
+  'use strict';
+
+  var startedAt = Date.now();
+  var heldSeconds = 0;
+  var holdSince = null;
+  var logEntries = [];
+  var briefingOpen = false;
+  var logOpen = false;
+
+  var style = document.createElement('style');
+  style.textContent = [
+    '#patrol-companion{position:fixed;right:14px;bottom:14px;z-index:40;',
+    'font-family:Georgia,serif;color:#fff7e6;text-align:right;',
+    'pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.65)}',
+    '#patrol-companion .clock{font-size:15px;letter-spacing:.14em}',
+    '#patrol-companion .hint{font-size:11px;opacity:.82;margin-top:2px}',
+    '#patrol-card{position:fixed;inset:0;z-index:41;display:none;',
+    'align-items:center;justify-content:center;background:rgba(12,16,34,.55)}',
+    '#patrol-card .sheet{max-width:520px;width:88%;background:#fdf6e3;',
+    'color:#27304d;border-radius:10px;padding:26px 30px;',
+    'box-shadow:0 18px 50px rgba(0,0,0,.45);font-family:Georgia,serif}',
+    '#patrol-card h2{margin:0 0 4px;font-size:22px;letter-spacing:.04em}',
+    '#patrol-card h3{margin:16px 0 6px;font-size:14px;',
+    'text-transform:uppercase;letter-spacing:.16em;color:#8a6d3b}',
+    '#patrol-card p{margin:6px 0;line-height:1.55;font-size:14.5px}',
+    '#patrol-card ul{margin:6px 0;padding-left:20px;line-height:1.6;',
+    'font-size:14.5px}',
+    '#patrol-card .foot{margin-top:18px;font-size:12px;color:#6b7280}'
+  ].join('');
+  document.head.appendChild(style);
+
+  var hud = document.createElement('div');
+  hud.id = 'patrol-companion';
+  hud.innerHTML =
+    '<div class="clock" id="patrol-clock">PATROL 00:00</div>' +
+    '<div class="hint">H briefing &middot; P hold clock &middot; L log</div>';
+  document.body.appendChild(hud);
+
+  var card = document.createElement('div');
+  card.id = 'patrol-card';
+  document.body.appendChild(card);
+
+  function pad(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function elapsedSeconds() {
+    var live = holdSince === null ? 0 : (Date.now() - holdSince) / 1000;
+    return Math.max(0, (Date.now() - startedAt) / 1000 - heldSeconds - live);
+  }
+
+  function formatClock(total) {
+    var m = Math.floor(total / 60);
+    var s = Math.floor(total % 60);
+    return pad(m) + ':' + pad(s);
+  }
+
+  function stamp(kind, text) {
+    logEntries.push({
+      at: formatClock(elapsedSeconds()),
+      kind: kind,
+      text: text
+    });
+    if (logEntries.length > 40) logEntries.shift();
+  }
+
+  function briefingSheet() {
+    return [
+      '<div class="sheet">',
+      '<h2>Dawn Patrol Briefing</h2>',
+      '<p>Golden hour over the archipelago. Eleven rings are strung',
+      ' across the island in order: gold is next, cyan are waiting.',
+      ' Thread them all, then bring her home to the coastal strip.</p>',
+      '<h3>The route</h3>',
+      '<ul>',
+      '<li>Climb gently off the strait and settle into the climb.</li>',
+      '<li>Follow the compass bug and the edge arrow to each ring.</li>',
+      '<li>Chain rings inside fourteen seconds to raise the combo.</li>',
+      '<li>Cross near a ring centre for precision points.</li>',
+      '<li>The final ring is the approach gate for the runway.</li>',
+      '</ul>',
+      '<h3>The landing</h3>',
+      '<p>Gentle sink rate, modest speed, wings level, on the',
+      ' centreline. The grade runs S, A, B, C, and the debrief',
+      ' breaks the score down line by line.</p>',
+      '<h3>Mind the island</h3>',
+      '<p>Terrain, water and the smoking cone are all unforgiving.',
+      ' Stall and sink-rate warnings will try to save you first.',
+      ' Finishing under four minutes earns the time bonus.</p>',
+      '<p class="foot">Press H or Esc to return to the cockpit.</p>',
+      '</div>'
+    ].join('');
+  }
+
+  function logSheet() {
+    var rows = logEntries.map(function (entry) {
+      return '<li><strong>' + entry.at + '</strong> ' +
+        entry.kind + ' — ' + entry.text + '</li>';
+    }).join('');
+    if (!rows) rows = '<li>No entries yet. The patrol is young.</li>';
+    return [
+      '<div class="sheet">',
+      '<h2>Flight Log</h2>',
+      '<p>Patrol clock ' + formatClock(elapsedSeconds()) +
+        ' since wheels-up over the strait.</p>',
+      '<ul>' + rows + '</ul>',
+      '<p class="foot">Press L or Esc to close the log.</p>',
+      '</div>'
+    ].join('');
+  }
+
+  function showCard(html) {
+    card.innerHTML = html;
+    card.style.display = 'flex';
+  }
+
+  function hideCard() {
+    card.style.display = 'none';
+    briefingOpen = false;
+    logOpen = false;
+  }
+
+  function toggleBriefing() {
+    if (briefingOpen) { hideCard(); return; }
+    briefingOpen = true;
+    logOpen = false;
+    showCard(briefingSheet());
+    stamp('briefing', 'pilot read the dawn patrol briefing');
+  }
+
+  function toggleLog() {
+    if (logOpen) { hideCard(); return; }
+    logOpen = true;
+    briefingOpen = false;
+    showCard(logSheet());
+  }
+
+  function toggleHold() {
+    if (holdSince === null) {
+      holdSince = Date.now();
+      stamp('clock', 'patrol clock held by the pilot');
+    } else {
+      heldSeconds += (Date.now() - holdSince) / 1000;
+      holdSince = null;
+      stamp('clock', 'patrol clock running again');
+    }
+  }
+
+  document.addEventListener('keydown', function (event) {
+    var key = (event.key || '').toLowerCase();
+    if (key === 'h') toggleBriefing();
+    else if (key === 'l') toggleLog();
+    else if (key === 'p') toggleHold();
+    else if (key === 'escape') hideCard();
+  });
+
+  card.addEventListener('click', function () { hideCard(); });
+
+  stamp('takeoff', 'airborne south of the island at dawn');
+  stamp('route', 'eleven rings, then the coastal strip');
+
+  window.setInterval(function () {
+    var el = document.getElementById('patrol-clock');
+    if (!el) return;
+    var label = holdSince === null ? 'PATROL ' : 'HELD ';
+    el.textContent = label + formatClock(elapsedSeconds());
+  }, 250);
+})();
 </script>
 </body>
 </html>

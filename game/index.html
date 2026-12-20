@@ -1500,6 +1500,57 @@ resetFlight(); requestAnimationFrame(frame);
     el.textContent = label + formatClock(elapsedSeconds());
   }, 250);
 })();
+
+/* Dawn conditions ticker (added in the second repair round).
+   A slim strip along the top edge that cycles the morning's
+   flying conditions for the strait: wind, sea state, visibility
+   and the sunrise time the patrol is racing. Purely cosmetic,
+   it never touches the flight model or the ring logic. */
+(function () {
+  var conditions = [
+    { label: 'WIND', value: 'NE 6 kt, gentle over the strait' },
+    { label: 'SEA', value: 'slight, whitecaps east of the reef' },
+    { label: 'VISIBILITY', value: '12 km in gold haze' },
+    { label: 'SUNRISE', value: '05:47, first light on the volcano' },
+    { label: 'CLOUD', value: 'scattered cumulus at 900 m' },
+    { label: 'TRAFFIC', value: 'two fishing boats, no other aircraft' }
+  ];
+  var index = 0;
+
+  var strip = document.createElement('div');
+  strip.id = 'dawn-conditions';
+  strip.style.cssText = [
+    'position:fixed', 'top:0', 'left:50%', 'transform:translateX(-50%)',
+    'z-index:39', 'pointer-events:none', 'white-space:nowrap',
+    'font:600 11px/1.5 system-ui,sans-serif', 'letter-spacing:.18em',
+    'color:#ffe9c4', 'background:rgba(20,26,44,.42)',
+    'padding:3px 14px 4px', 'border-radius:0 0 10px 10px',
+    'text-shadow:0 1px 2px rgba(0,0,0,.55)'
+  ].join(';');
+  document.body.appendChild(strip);
+
+  function render() {
+    var item = conditions[index % conditions.length];
+    strip.textContent = item.label + '  ·  ' + item.value.toUpperCase();
+  }
+
+  function advance() {
+    index += 1;
+    strip.style.opacity = '0';
+    window.setTimeout(function () {
+      render();
+      strip.style.opacity = '1';
+    }, 320);
+  }
+
+  strip.style.transition = 'opacity .32s ease';
+  render();
+  window.setInterval(advance, 5200);
+
+  document.addEventListener('keydown', function (event) {
+    if ((event.key || '').toLowerCase() === 'c') advance();
+  });
+})();
 </script>
 </body>
 </html>
